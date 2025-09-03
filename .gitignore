@@ -1,0 +1,9 @@
+# Go
+bin/
+*.exe
+*.test
+*.out
+# Editors/OS
+.vscode/
+.idea/
+.DS_Store
