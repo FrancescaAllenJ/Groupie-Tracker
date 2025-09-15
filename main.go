@@ -21,16 +21,10 @@ type Artist struct {
 	Image        string   `json:"image"`
 }
 
-// Relation represents concert locations and dates for an artist
-type Relation struct {
-	ID             int                 `json:"id"`
-	DatesLocations map[string][]string `json:"datesLocations"`
-}
-
 // ArtistDetail combines artist info and relation info for the template
 type ArtistDetail struct {
-	Artist   Artist
-	Relation Relation
+	Artist         Artist
+	DatesLocations map[string][]string
 }
 
 func main() {
@@ -86,7 +80,6 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := strings.TrimPrefix(r.URL.Path, "/artist/")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		log.Println("Invalid artist ID:", idStr)
 		http.Error(w, "Invalid artist ID", http.StatusBadRequest)
 		return
 	}
@@ -94,27 +87,20 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 	// Fetch all artists
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
-		log.Println("Error fetching artists API:", err)
-		http.Error(w, "Failed to fetch data", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Println("Error reading API response:", err)
-		http.Error(w, "Failed to read response", http.StatusInternalServerError)
-		return
-	}
+	body, _ := io.ReadAll(resp.Body)
 
 	var artists []Artist
 	if err := json.Unmarshal(body, &artists); err != nil {
-		log.Println("Error parsing JSON:", err)
-		http.Error(w, "Failed to parse JSON", http.StatusInternalServerError)
+		http.Error(w, "Failed to parse artist data", http.StatusInternalServerError)
 		return
 	}
 
-	// Find the matching artist by ID
+	// Find the matching artist
 	var artist Artist
 	found := false
 	for _, a := range artists {
@@ -124,60 +110,53 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-
 	if !found {
 		http.Error(w, "Artist not found", http.StatusNotFound)
 		return
 	}
 
 	// Fetch relation data
-	resp, err = http.Get("https://groupietrackers.herokuapp.com/api/relation")
+	relResp, err := http.Get("https://groupietrackers.herokuapp.com/api/relation")
 	if err != nil {
-		log.Println("Error fetching relation API:", err)
 		http.Error(w, "Failed to fetch relation data", http.StatusInternalServerError)
 		return
 	}
-	defer resp.Body.Close()
+	defer relResp.Body.Close()
 
-	body, err = io.ReadAll(resp.Body)
-	if err != nil {
-		log.Println("Error reading relation response:", err)
-		http.Error(w, "Failed to read relation response", http.StatusInternalServerError)
+	relBody, _ := io.ReadAll(relResp.Body)
+
+	// Struct to match /relation response
+	var relations struct {
+		Index map[string]struct {
+			DatesLocations map[string][]string `json:"datesLocations"`
+		} `json:"index"`
+	}
+
+	if err := json.Unmarshal(relBody, &relations); err != nil {
+		http.Error(w, "Failed to parse relation data", http.StatusInternalServerError)
 		return
 	}
 
-	var relations []Relation
-	if err := json.Unmarshal(body, &relations); err != nil {
-		log.Println("Error parsing relation JSON:", err)
-		http.Error(w, "Failed to parse relation JSON", http.StatusInternalServerError)
+	// Get this artist’s concert data
+	rel, ok := relations.Index[strconv.Itoa(id)]
+	if !ok {
+		http.Error(w, "No concert data for this artist", http.StatusNotFound)
 		return
 	}
 
-	// Find relation for this artist
-	var relation Relation
-	for _, r := range relations {
-		if r.ID == id {
-			relation = r
-			break
-		}
-	}
-
-	// Build the ArtistDetail struct
+	// Build combined detail
 	artistDetail := ArtistDetail{
-		Artist:   artist,
-		Relation: relation,
+		Artist:         artist,
+		DatesLocations: rel.DatesLocations,
 	}
 
-	// Render artist detail template
+	// Render template
 	tmpl, err := template.ParseFiles("templates/artist.html")
 	if err != nil {
-		log.Println("Error loading template:", err)
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
-
 	if err := tmpl.Execute(w, artistDetail); err != nil {
-		log.Println("Error executing template:", err)
 		http.Error(w, "Failed to render template", http.StatusInternalServerError)
 		return
 	}
