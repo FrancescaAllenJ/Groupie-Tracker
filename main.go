@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"io/ioutil"
+	"io"
 	"log"
 	"net/http"
 )
@@ -27,28 +27,36 @@ func main() {
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
+		log.Println("Error fetching API:", err)
 		http.Error(w, "Failed to fetch data", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body) // ✅ replaced ioutil with io
 	if err != nil {
+		log.Println("Error reading API response:", err)
 		http.Error(w, "Failed to read response", http.StatusInternalServerError)
 		return
 	}
 
 	var artists []Artist
 	if err := json.Unmarshal(body, &artists); err != nil {
+		log.Println("Error parsing JSON:", err)
 		http.Error(w, "Failed to parse JSON", http.StatusInternalServerError)
 		return
 	}
 
 	tmpl, err := template.ParseFiles("templates/index.html")
 	if err != nil {
+		log.Println("Error loading template:", err)
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
 
-	tmpl.Execute(w, artists)
+	if err := tmpl.Execute(w, artists); err != nil { // ✅ added error handling
+		log.Println("Error executing template:", err)
+		http.Error(w, "Failed to render template", http.StatusInternalServerError)
+		return
+	}
 }
