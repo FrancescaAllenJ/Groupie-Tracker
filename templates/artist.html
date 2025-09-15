@@ -2,22 +2,49 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>{{.Name}} - Details</title>
+    <title>{{.Artist.Name}} - Details</title>
 </head>
 <body>
-    <h1>{{.Name}}</h1>
-    <img src="{{.Image}}" alt="{{.Name}}" width="300">
+    <h1>{{.Artist.Name}}</h1>
 
-    <p><strong>First Album:</strong> {{.FirstAlbum}}</p>
-    <p><strong>Founded:</strong> {{.CreationDate}}</p>
+    <!-- Navigation -->
+    <nav>
+        <a href="/">Home</a> |
+        <a href="/search">In My City</a>
+    </nav>
+
+    <hr>
+
+    <!-- Artist info -->
+    <img src="{{.Artist.Image}}" alt="{{.Artist.Name}}" width="300">
+
+    <p><strong>First Album:</strong> {{.Artist.FirstAlbum}}</p>
+    <p><strong>Founded:</strong> {{.Artist.CreationDate}}</p>
 
     <h2>Members</h2>
     <ul>
-        {{range .Members}}
+        {{range .Artist.Members}}
         <li>{{.}}</li>
         {{end}}
     </ul>
 
+    <h2>Concert Locations & Dates</h2>
+    <ul>
+        {{range $location, $dates := .DatesLocations}}
+        <li>
+            <strong>{{$location}}</strong>
+            <ul>
+                {{range $dates}}
+                <li>{{.}}</li>
+                {{end}}
+            </ul>
+        </li>
+        {{end}}
+    </ul>
+
+    <hr>
+
     <p><a href="/">← Back to artists</a></p>
+    <p><a href="/search">🔎 Search concerts in my city</a></p>
 </body>
 </html>
