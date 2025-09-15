@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>In My City - Groupie Tracker</title>
+</head>
+<body>
+    <h1>In My City</h1>
+
+    <!-- Search form -->
+    <form method="GET" action="/search">
+        <label for="artist">Artist:</label>
+        <input type="text" id="artist" name="artist" placeholder="Search artist..." required>
+
+        <label for="city">City:</label>
+        <select id="city" name="city" required>
+            <option value="">--Select City--</option>
+            {{range .Cities}}
+                <option value="{{.}}" {{if eq $.SelectedCity .}}selected{{end}}>{{.}}</option>
+            {{end}}
+        </select>
+
+        <button type="submit">Search</button>
+    </form>
+
+    <hr>
+
+    <!-- Results -->
+    {{if .HasResults}}
+        <h2>Results for {{.Artist.Name}} in {{.SelectedCity}}</h2>
+
+        <h3>Concerts in {{.SelectedCity}}</h3>
+        <ul>
+            {{range .Concerts}}
+                <li>{{.}}</li>
+            {{end}}
+        </ul>
+
+        <h3>Other cities {{.Artist.Name}} will play in</h3>
+        <ul>
+            {{range .OtherCities}}
+                <li>{{.}}</li>
+            {{end}}
+        </ul>
+    {{else}}
+        <p>No matching concerts found. Try another artist or city.</p>
+    {{end}}
+
+    <hr>
+
+    <!-- Suggestions -->
+    {{if .Suggestions}}
+        <h3>Other artists playing in {{.SelectedCity}}</h3>
+        <ul>
+            {{range .Suggestions}}
+                <li>{{.}}</li>
+            {{end}}
+        </ul>
+    {{end}}
+
+    <p><a href="/">← Back to homepage</a></p>
+</body>
+</html>

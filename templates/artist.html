@@ -6,6 +6,16 @@
 </head>
 <body>
     <h1>{{.Artist.Name}}</h1>
+
+    <!-- Navigation -->
+    <nav>
+        <a href="/">Home</a> |
+        <a href="/search">In My City</a>
+    </nav>
+
+    <hr>
+
+    <!-- Artist info -->
     <img src="{{.Artist.Image}}" alt="{{.Artist.Name}}" width="300">
 
     <p><strong>First Album:</strong> {{.Artist.FirstAlbum}}</p>
@@ -18,7 +28,7 @@
         {{end}}
     </ul>
 
-    <h2>Concerts</h2>
+    <h2>Concert Locations & Dates</h2>
     <ul>
         {{range $location, $dates := .DatesLocations}}
         <li>
@@ -32,6 +42,9 @@
         {{end}}
     </ul>
 
+    <hr>
+
     <p><a href="/">← Back to artists</a></p>
+    <p><a href="/search">🔎 Search concerts in my city</a></p>
 </body>
 </html>
