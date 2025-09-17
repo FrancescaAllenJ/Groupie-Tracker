@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -33,45 +34,93 @@ type ArtistDetail struct {
 
 // SearchPageData provides data to the search template
 type SearchPageData struct {
-	Artist       Artist
-	SelectedCity string
-	Concerts     []string
-	OtherCities  []string
-	Suggestions  []string
-	Cities       []string // dropdown
-	HasResults   bool
+	Artist          Artist
+	SelectedCity    string
+	Concerts        []string
+	OtherCities     []string
+	Suggestions     []string
+	Cities          []string // dropdown
+	HasResults      bool
+	DataUnavailable bool // NEW: true if API data could not be loaded
 }
 
 func main() {
-	http.HandleFunc("/", homeHandler)
-	http.HandleFunc("/artist/", artistHandler)
-	http.HandleFunc("/search", searchHandler)
+	mux := http.NewServeMux()
+
+	// Wrap "/" to show homepage only for exact path
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			notFoundHandler(w, r)
+			return
+		}
+		homeHandler(w, r)
+	})
+
+	mux.HandleFunc("/artist/", artistHandler)
+	mux.HandleFunc("/search", searchHandler)
 
 	fmt.Println("Server running on http://localhost:8080")
-	http.ListenAndServe(":8080", nil)
+	if err := http.ListenAndServe(":8080", mux); err != nil {
+		log.Fatal("Server failed:", err)
+	}
+}
+
+// notFoundHandler renders a custom 404 page
+func notFoundHandler(w http.ResponseWriter, r *http.Request) {
+	tmpl, err := template.ParseFiles("templates/404.html")
+	if err != nil {
+		log.Println("Error loading 404 template:", err)
+		http.Error(w, "Page not found", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusNotFound)
+	if err := tmpl.Execute(w, nil); err != nil {
+		log.Println("Error executing 404 template:", err)
+		http.Error(w, "Page not found", http.StatusNotFound)
+	}
+}
+
+// internalServerError renders a custom 500 page
+func internalServerError(w http.ResponseWriter, err error) {
+	log.Println("Internal server error:", err)
+
+	tmpl, tErr := template.ParseFiles("templates/500.html")
+	if tErr != nil {
+		// Fallback if 500.html fails
+		http.Error(w, "Something went wrong, please try again later.", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusInternalServerError)
+	if execErr := tmpl.Execute(w, nil); execErr != nil {
+		log.Println("Error executing 500 template:", execErr)
+		http.Error(w, "Something went wrong, please try again later.", http.StatusInternalServerError)
+	}
 }
 
 // homeHandler renders the list of all artists
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
-		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	var artists []Artist
 	if err := json.NewDecoder(resp.Body).Decode(&artists); err != nil {
-		http.Error(w, "Failed to parse JSON", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 
 	tmpl, err := template.ParseFiles("templates/index.html")
 	if err != nil {
-		http.Error(w, "Template not found", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
-	tmpl.Execute(w, artists)
+	if err := tmpl.Execute(w, artists); err != nil {
+		internalServerError(w, err)
+	}
 }
 
 // artistHandler renders the details of a single artist by ID
@@ -79,21 +128,22 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := strings.TrimPrefix(r.URL.Path, "/artist/")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		http.Error(w, "Invalid artist ID", http.StatusBadRequest)
+		log.Println("Invalid artist ID:", err)
+		http.Error(w, "Invalid request.", http.StatusBadRequest)
 		return
 	}
 
 	// Fetch artists
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
-		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	var artists []Artist
 	if err := json.NewDecoder(resp.Body).Decode(&artists); err != nil {
-		http.Error(w, "Failed to parse artists JSON", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 
@@ -105,18 +155,18 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// ✅ FIX: Fetch relation for this artist only
+	// Fetch relation for this artist
 	relURL := fmt.Sprintf("https://groupietrackers.herokuapp.com/api/relation/%d", id)
 	resp, err = http.Get(relURL)
 	if err != nil {
-		http.Error(w, "Failed to fetch relation data", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 	defer resp.Body.Close()
 
 	var rel Relation
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		http.Error(w, "Failed to parse relation data", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
 
@@ -127,32 +177,44 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 
 	tmpl, err := template.ParseFiles("templates/artist.html")
 	if err != nil {
-		http.Error(w, "Template not found", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
-	tmpl.Execute(w, artistDetail)
+	if err := tmpl.Execute(w, artistDetail); err != nil {
+		internalServerError(w, err)
+	}
 }
 
-// searchHandler implements "In My City" using /api/locations
+// searchHandler implements "In My City" with fallback mode
 func searchHandler(w http.ResponseWriter, r *http.Request) {
-	// Fetch artists
+	var artists []Artist
+	var cityList []string
+	byCity := map[string][]int{}
+	data := SearchPageData{}
+
+	// Fetch artists (required for dropdown/search)
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
-		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
+		log.Println("Error fetching artists:", err)
+		data.DataUnavailable = true
+		renderSearchTemplate(w, data)
 		return
 	}
 	defer resp.Body.Close()
 
-	var artists []Artist
 	if err := json.NewDecoder(resp.Body).Decode(&artists); err != nil {
-		http.Error(w, "Failed to parse artists JSON", http.StatusInternalServerError)
+		log.Println("Error decoding artists JSON:", err)
+		data.DataUnavailable = true
+		renderSearchTemplate(w, data)
 		return
 	}
 
-	// ✅ Fetch locations instead of relations
+	// Fetch locations
 	resp, err = http.Get("https://groupietrackers.herokuapp.com/api/locations")
 	if err != nil {
-		http.Error(w, "Failed to fetch locations", http.StatusInternalServerError)
+		log.Println("Error fetching locations:", err)
+		data.DataUnavailable = true
+		renderSearchTemplate(w, data)
 		return
 	}
 	defer resp.Body.Close()
@@ -164,20 +226,20 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		} `json:"index"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&locIndex); err != nil {
-		http.Error(w, "Failed to parse locations data", http.StatusInternalServerError)
+		log.Println("Error decoding locations JSON:", err)
+		data.DataUnavailable = true
+		renderSearchTemplate(w, data)
 		return
 	}
 
 	// Collect all cities and map city -> artist IDs
 	allCities := map[string]bool{}
-	byCity := map[string][]int{}
 	for _, row := range locIndex.Index {
 		for _, city := range row.Locations {
 			allCities[city] = true
 			byCity[city] = append(byCity[city], row.ID)
 		}
 	}
-	cityList := []string{}
 	for city := range allCities {
 		cityList = append(cityList, city)
 	}
@@ -186,11 +248,9 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 	artistQuery := strings.ToLower(r.URL.Query().Get("artist"))
 	selectedCity := r.URL.Query().Get("city")
 
-	data := SearchPageData{
-		Cities:       cityList,
-		SelectedCity: selectedCity,
-		HasResults:   false,
-	}
+	data.Cities = cityList
+	data.SelectedCity = selectedCity
+	data.HasResults = false
 
 	// Match artist by name
 	var matchedArtist Artist
@@ -206,7 +266,6 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		ids := byCity[selectedCity]
 		for _, id := range ids {
 			if id == matchedArtist.ID {
-				// Mark as found
 				data.HasResults = true
 				break
 			}
@@ -226,10 +285,17 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		data.Artist = matchedArtist
 	}
 
+	renderSearchTemplate(w, data)
+}
+
+// Helper: render search template safely
+func renderSearchTemplate(w http.ResponseWriter, data SearchPageData) {
 	tmpl, err := template.ParseFiles("templates/search.html")
 	if err != nil {
-		http.Error(w, "Template not found", http.StatusInternalServerError)
+		internalServerError(w, err)
 		return
 	}
-	tmpl.Execute(w, data)
+	if err := tmpl.Execute(w, data); err != nil {
+		internalServerError(w, err)
+	}
 }
