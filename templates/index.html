@@ -3,28 +3,45 @@
 <head>
     <meta charset="UTF-8">
     <title>Groupie Tracker - Artists</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 1000px; margin: 32px auto; }
+        header { margin-bottom: 24px; }
+        nav a { margin-right: 12px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
+        .card { border: 1px solid #ddd; border-radius: 12px; padding: 12px; text-align: center; }
+        .card img { max-width: 100%; height: 180px; object-fit: cover; border-radius: 8px; }
+        .name { font-weight: bold; margin: 8px 0; font-size: 1.1em; }
+        small { color: #666; display: block; margin-top: 6px; }
+        .btn { display: inline-block; margin-top: 10px; padding: 6px 12px; border-radius: 6px;
+               border: 1px solid #333; background: #eee; text-decoration: none; font-size: 0.9em; }
+        .btn:hover { background: #ddd; }
+    </style>
 </head>
 <body>
-    <h1>Artists</h1>
+    <header>
+        <h1>🎶 Groupie Tracker</h1>
+        <nav>
+            <a href="/">Home</a>
+            <a href="/search">In My City</a>
+        </nav>
+    </header>
 
-    <!-- Navigation -->
-    <nav>
-        <a href="/">Home</a> |
-        <a href="/search">In My City</a>
-    </nav>
-
-    <hr>
-
-    <!-- Artist list -->
-    <ul>
+    <section class="grid">
         {{range .}}
-        <li>
+        <article class="card">
             <a href="/artist/{{.ID}}">
-                <img src="{{.Image}}" alt="{{.Name}}" width="100">
-                {{.Name}}
+                <img src="{{.Image}}" alt="Artist image">
             </a>
-        </li>
+            <div class="name">
+                <a href="/artist/{{.ID}}">{{.Name}}</a>
+            </div>
+            <small>Founded: {{.CreationDate}} | First album: {{.FirstAlbum}}</small>
+            <small>Members: {{range $i, $m := .Members}}{{if $i}}, {{end}}{{$m}}{{end}}</small>
+
+            <!-- New button to jump into search -->
+            <a class="btn" href="/search?artist={{.Name}}">Find in my city</a>
+        </article>
         {{end}}
-    </ul>
+    </section>
 </body>
 </html>
