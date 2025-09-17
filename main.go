@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"io"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,14 +21,14 @@ type Artist struct {
 
 // Relation represents concert locations and dates for an artist
 type Relation struct {
-	ID             int                 `json:"id"`
-	DatesLocations map[string][]string `json:"datesLocations"`
+	ID        int                 `json:"id"`
+	DatesLocs map[string][]string `json:"datesLocations"`
 }
 
 // ArtistDetail combines artist info and relation info for the template
 type ArtistDetail struct {
-	Artist         Artist
-	DatesLocations map[string][]string
+	Artist    Artist
+	DatesLocs map[string][]string
 }
 
 // SearchPageData provides data to the search template
@@ -40,7 +38,7 @@ type SearchPageData struct {
 	Concerts     []string
 	OtherCities  []string
 	Suggestions  []string
-	Cities       []string // for dropdown
+	Cities       []string // dropdown
 	HasResults   bool
 }
 
@@ -50,26 +48,20 @@ func main() {
 	http.HandleFunc("/search", searchHandler)
 
 	fmt.Println("Server running on http://localhost:8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	http.ListenAndServe(":8080", nil)
 }
 
 // homeHandler renders the list of all artists
 func homeHandler(w http.ResponseWriter, r *http.Request) {
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
-		http.Error(w, "Failed to fetch data", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		http.Error(w, "Failed to read response", http.StatusInternalServerError)
-		return
-	}
-
 	var artists []Artist
-	if err := json.Unmarshal(body, &artists); err != nil {
+	if err := json.NewDecoder(resp.Body).Decode(&artists); err != nil {
 		http.Error(w, "Failed to parse JSON", http.StatusInternalServerError)
 		return
 	}
@@ -79,11 +71,7 @@ func homeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
-
-	if err := tmpl.Execute(w, artists); err != nil {
-		http.Error(w, "Failed to render template", http.StatusInternalServerError)
-		return
-	}
+	tmpl.Execute(w, artists)
 }
 
 // artistHandler renders the details of a single artist by ID
@@ -95,7 +83,7 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch all artists
+	// Fetch artists
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
 	if err != nil {
 		http.Error(w, "Failed to fetch artists", http.StatusInternalServerError)
@@ -110,46 +98,31 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var artist Artist
-	found := false
 	for _, a := range artists {
 		if a.ID == id {
 			artist = a
-			found = true
 			break
 		}
 	}
-	if !found {
-		http.Error(w, "Artist not found", http.StatusNotFound)
-		return
-	}
 
-	// Fetch relation data
-	resp, err = http.Get("https://groupietrackers.herokuapp.com/api/relation")
+	// ✅ FIX: Fetch relation for this artist only
+	relURL := fmt.Sprintf("https://groupietrackers.herokuapp.com/api/relation/%d", id)
+	resp, err = http.Get(relURL)
 	if err != nil {
 		http.Error(w, "Failed to fetch relation data", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	var relationData struct {
-		Index []Relation `json:"index"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&relationData); err != nil {
+	var rel Relation
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
 		http.Error(w, "Failed to parse relation data", http.StatusInternalServerError)
 		return
 	}
 
-	var rel Relation
-	for _, r := range relationData.Index {
-		if r.ID == artist.ID {
-			rel = r
-			break
-		}
-	}
-
 	artistDetail := ArtistDetail{
-		Artist:         artist,
-		DatesLocations: rel.DatesLocations,
+		Artist:    artist,
+		DatesLocs: rel.DatesLocs,
 	}
 
 	tmpl, err := template.ParseFiles("templates/artist.html")
@@ -157,13 +130,10 @@ func artistHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
-	if err := tmpl.Execute(w, artistDetail); err != nil {
-		http.Error(w, "Failed to render template", http.StatusInternalServerError)
-		return
-	}
+	tmpl.Execute(w, artistDetail)
 }
 
-// searchHandler implements "In My City" feature
+// searchHandler implements "In My City" using /api/locations
 func searchHandler(w http.ResponseWriter, r *http.Request) {
 	// Fetch artists
 	resp, err := http.Get("https://groupietrackers.herokuapp.com/api/artists")
@@ -179,27 +149,32 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Fetch relations
-	resp, err = http.Get("https://groupietrackers.herokuapp.com/api/relation")
+	// ✅ Fetch locations instead of relations
+	resp, err = http.Get("https://groupietrackers.herokuapp.com/api/locations")
 	if err != nil {
-		http.Error(w, "Failed to fetch relations", http.StatusInternalServerError)
+		http.Error(w, "Failed to fetch locations", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	var relationData struct {
-		Index []Relation `json:"index"`
+	var locIndex struct {
+		Index []struct {
+			ID        int      `json:"id"`
+			Locations []string `json:"locations"`
+		} `json:"index"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&relationData); err != nil {
-		http.Error(w, "Failed to parse relation data", http.StatusInternalServerError)
+	if err := json.NewDecoder(resp.Body).Decode(&locIndex); err != nil {
+		http.Error(w, "Failed to parse locations data", http.StatusInternalServerError)
 		return
 	}
 
-	// Collect all cities for dropdown
+	// Collect all cities and map city -> artist IDs
 	allCities := map[string]bool{}
-	for _, rel := range relationData.Index {
-		for city := range rel.DatesLocations {
+	byCity := map[string][]int{}
+	for _, row := range locIndex.Index {
+		for _, city := range row.Locations {
 			allCities[city] = true
+			byCity[city] = append(byCity[city], row.ID)
 		}
 	}
 	cityList := []string{}
@@ -207,7 +182,7 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		cityList = append(cityList, city)
 	}
 
-	// Read query
+	// Query params
 	artistQuery := strings.ToLower(r.URL.Query().Get("artist"))
 	selectedCity := r.URL.Query().Get("city")
 
@@ -217,48 +192,32 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		HasResults:   false,
 	}
 
-	// Match artist
+	// Match artist by name
 	var matchedArtist Artist
-	var artistFound bool
 	for _, a := range artists {
 		if strings.ToLower(a.Name) == artistQuery {
 			matchedArtist = a
-			artistFound = true
 			break
 		}
 	}
 
-	if artistFound && selectedCity != "" {
-		// Find relation for this artist
-		var rel Relation
-		for _, r := range relationData.Index {
-			if r.ID == matchedArtist.ID {
-				rel = r
+	// If artist + city selected, check if that artist plays there
+	if matchedArtist.ID != 0 && selectedCity != "" {
+		ids := byCity[selectedCity]
+		for _, id := range ids {
+			if id == matchedArtist.ID {
+				// Mark as found
+				data.HasResults = true
 				break
 			}
 		}
 
-		// Concerts in selected city
-		if concerts, ok := rel.DatesLocations[selectedCity]; ok {
-			data.Concerts = concerts
-			data.HasResults = true
-		}
-
-		// Other cities for same artist
-		for city := range rel.DatesLocations {
-			if city != selectedCity {
-				data.OtherCities = append(data.OtherCities, city)
-			}
-		}
-
-		// Suggestions: other artists in selected city
-		for _, r := range relationData.Index {
-			if r.ID != matchedArtist.ID {
-				if _, ok := r.DatesLocations[selectedCity]; ok {
-					for _, a := range artists {
-						if a.ID == r.ID {
-							data.Suggestions = append(data.Suggestions, a.Name)
-						}
+		// Suggestions: other artists in same city
+		for _, id := range ids {
+			if id != matchedArtist.ID {
+				for _, a := range artists {
+					if a.ID == id {
+						data.Suggestions = append(data.Suggestions, a.Name)
 					}
 				}
 			}
@@ -267,14 +226,10 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 		data.Artist = matchedArtist
 	}
 
-	// Render template
 	tmpl, err := template.ParseFiles("templates/search.html")
 	if err != nil {
 		http.Error(w, "Template not found", http.StatusInternalServerError)
 		return
 	}
-	if err := tmpl.Execute(w, data); err != nil {
-		http.Error(w, "Failed to render template", http.StatusInternalServerError)
-		return
-	}
+	tmpl.Execute(w, data)
 }

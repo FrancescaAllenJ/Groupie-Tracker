@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>In My City - Groupie Tracker</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 32px auto; }
+        header { margin-bottom: 24px; }
+        label { margin-right: 12px; }
+        select, input { padding: 6px; border-radius: 6px; border: 1px solid #ccc; }
+        button { padding: 6px 12px; border-radius: 6px; border: 1px solid #333; background: #eee; cursor: pointer; }
+        button:hover { background: #ddd; }
+        h2, h3 { margin-top: 24px; }
+        ul { line-height: 1.6; }
+        .muted { color: #666; }
+        .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eee; margin: 2px 4px 2px 0; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🔎 In My City</h1>
+        <nav>
+            <a href="/">Home</a>
+        </nav>
+    </header>
+
+    <!-- Search form -->
+    <form method="GET" action="/search">
+        <label for="artist">Artist:</label>
+        <input type="text" id="artist" name="artist" placeholder="e.g. Queen" value="{{.Artist.Name}}">
+
+        <label for="city">City:</label>
+        <select id="city" name="city">
+            <option value="">-- Select City --</option>
+            {{range .Cities}}
+                <option value="{{.}}" {{if eq $.SelectedCity .}}selected{{end}}>{{.}}</option>
+            {{end}}
+        </select>
+
+        <button type="submit">Search</button>
+    </form>
+
+    <hr>
+
+    <!-- Results -->
+    {{if .HasResults}}
+        <h2>{{.Artist.Name}} is playing in {{.SelectedCity}}</h2>
+
+        <!-- ✅ Show artist details only when there are matching concerts -->
+        <p><strong>Founded:</strong> {{.Artist.CreationDate}}</p>
+        <p><strong>First album:</strong> {{.Artist.FirstAlbum}}</p>
+        <p><strong>Members:</strong>
+            {{range .Artist.Members}}
+                <span class="pill">{{.}}</span>
+            {{end}}
+        </p>
+    {{else if .Artist.Name}}
+        <p>{{.Artist.Name}} is <strong>not listed</strong> for {{.SelectedCity}}.</p>
+    {{else}}
+        <p class="muted">Pick an artist and a city to see if they’re playing there.</p>
+    {{end}}
+
+    <!-- Suggestions -->
+    {{if .Suggestions}}
+        <h3>Other artists playing in {{.SelectedCity}}</h3>
+        <ul>
+            {{range .Suggestions}}
+                <li>{{.}}</li>
+            {{end}}
+        </ul>
+    {{end}}
+
+    <p><a href="/">← Back to homepage</a></p>
+</body>
+</html>
