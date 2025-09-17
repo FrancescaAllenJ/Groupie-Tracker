@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{.Artist.Name}} - Details</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 900px; margin: 32px auto; }
+        header { margin-bottom: 24px; }
+        nav a { margin-right: 12px; }
+        img { max-width: 100%; border-radius: 12px; }
+        .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eee; margin: 2px 4px 2px 0; }
+        ul { line-height: 1.6; }
+        .btn { display: inline-block; margin-top: 10px; padding: 6px 12px; border-radius: 6px;
+               border: 1px solid #333; background: #eee; text-decoration: none; font-size: 0.9em; }
+        .btn:hover { background: #ddd; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>{{.Artist.Name}}</h1>
+        <nav>
+            <a href="/">Home</a>
+            <!-- ✅ Encourage city search -->
+            <a href="/search?artist={{.Artist.Name}}" class="btn">Find in my city</a>
+        </nav>
+    </header>
+
+    <section style="display: grid; grid-template-columns: 280px 1fr; gap: 24px;">
+        <div>
+            <img src="{{.Artist.Image}}" alt="Artist image">
+
+            <!-- ✅ Hide these details (moved to search.html after match) -->
+            <p class="muted"><em>More details available once you pick a city.</em></p>
+        </div>
+        <div>
+            <h2>Concert Locations & Dates</h2>
+            <ul>
+                {{range $location, $dates := .DatesLocs}}
+                    <li>
+                        <strong>{{$location}}</strong>
+                        <ul>
+                            {{range $dates}}
+                                <li>{{.}}</li>
+                            {{end}}
+                        </ul>
+                    </li>
+                {{end}}
+            </ul>
+        </div>
+    </section>
+
+    <p><a href="/">← Back to homepage</a></p>
+</body>
+</html>
